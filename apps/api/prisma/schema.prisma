@@ -1,0 +1,155 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  avatarUrl     String?
+  provider      String    // github, google, email
+  providerId    String
+  passwordHash  String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  projects      Project[]
+  diagrams      Diagram[]
+  generationJobs GenerationJob[]
+
+  @@index([email])
+  @@index([provider, providerId])
+}
+
+model Project {
+  id          String    @id @default(cuid())
+  name        String
+  description String?
+  language    Language  @default(TYPESCRIPT)
+  ownerId     String
+  owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  files       ProjectFile[]
+  diagrams    Diagram[]
+  generationJobs GenerationJob[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([ownerId])
+}
+
+model ProjectFile {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  path      String
+  content   String   @db.Text
+  language  Language
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([projectId, path])
+  @@index([projectId])
+}
+
+model Diagram {
+  id          String       @id @default(cuid())
+  name        String
+  type        DiagramType
+  format      DiagramFormat @default(MERMAID)
+  content     String       @db.Text
+  projectId   String?
+  project     Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  ownerId     String
+  owner       User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  isTemplate  Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([projectId])
+  @@index([ownerId])
+  @@index([type])
+}
+
+model GenerationJob {
+  id            String        @id @default(cuid())
+  type          JobType
+  status        JobStatus     @default(PENDING)
+  inputDiagramId String?
+  inputDiagram   Diagram?     @relation("InputDiagram", fields: [inputDiagramId], references: [id], onDelete: SetNull)
+  inputFileId   String?
+  inputFile     ProjectFile?  @relation("InputFile", fields: [inputFileId], references: [id], onDelete: SetNull)
+  projectId     String
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  ownerId       String
+  owner         User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  outputFiles   ProjectFile[] @relation("OutputFiles")
+  error         String?
+  progress      Int           @default(0)
+  currentStep   String?
+  createdAt     DateTime      @default(now())
+  startedAt     DateTime?
+  completedAt   DateTime?
+
+  @@index([projectId])
+  @@index([ownerId])
+  @@index([status])
+}
+
+enum Language {
+  TYPESCRIPT
+  JAVASCRIPT
+  PYTHON
+  JAVA
+  CSHARP
+  GO
+  RUST
+  CPP
+  PHP
+  RUBY
+  SWIFT
+  KOTLIN
+  SCALA
+  DART
+}
+
+enum DiagramType {
+  CLASS
+  SEQUENCE
+  STATE
+  ACTIVITY
+  USE_CASE
+  COMPONENT
+  DEPLOYMENT
+  OBJECT
+  PACKAGE
+  PROFILE
+  TIMING
+  INTERACTION_OVERVIEW
+  COMPOSITE_STRUCTURE
+}
+
+enum DiagramFormat {
+  MERMAID
+  PLANTUML
+  XMI
+  JSON
+}
+
+enum JobType {
+  FORWARD
+  REVERSE
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
