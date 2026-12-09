@@ -14,6 +14,23 @@ export type Language =
   | 'SCALA'
   | 'DART';
 
+export const Language = {
+  TYPESCRIPT: 'TYPESCRIPT' as Language,
+  JAVASCRIPT: 'JAVASCRIPT' as Language,
+  PYTHON: 'PYTHON' as Language,
+  JAVA: 'JAVA' as Language,
+  CSHARP: 'CSHARP' as Language,
+  GO: 'GO' as Language,
+  RUST: 'RUST' as Language,
+  CPP: 'CPP' as Language,
+  PHP: 'PHP' as Language,
+  RUBY: 'RUBY' as Language,
+  SWIFT: 'SWIFT' as Language,
+  KOTLIN: 'KOTLIN' as Language,
+  SCALA: 'SCALA' as Language,
+  DART: 'DART' as Language,
+} as const;
+
 export type DiagramType =
   | 'CLASS'
   | 'SEQUENCE'
@@ -29,12 +46,55 @@ export type DiagramType =
   | 'INTERACTION_OVERVIEW'
   | 'COMPOSITE_STRUCTURE';
 
+export const DiagramType = {
+  CLASS: 'CLASS' as DiagramType,
+  SEQUENCE: 'SEQUENCE' as DiagramType,
+  STATE: 'STATE' as DiagramType,
+  ACTIVITY: 'ACTIVITY' as DiagramType,
+  USE_CASE: 'USE_CASE' as DiagramType,
+  COMPONENT: 'COMPONENT' as DiagramType,
+  DEPLOYMENT: 'DEPLOYMENT' as DiagramType,
+  OBJECT: 'OBJECT' as DiagramType,
+  PACKAGE: 'PACKAGE' as DiagramType,
+  PROFILE: 'PROFILE' as DiagramType,
+  TIMING: 'TIMING' as DiagramType,
+  INTERACTION_OVERVIEW: 'INTERACTION_OVERVIEW' as DiagramType,
+  COMPOSITE_STRUCTURE: 'COMPOSITE_STRUCTURE' as DiagramType,
+} as const;
+
 export type DiagramFormat = 'MERMAID' | 'PLANTUML' | 'XMI' | 'JSON';
 
+export const DiagramFormat = {
+  MERMAID: 'MERMAID' as DiagramFormat,
+  PLANTUML: 'PLANTUML' as DiagramFormat,
+  XMI: 'XMI' as DiagramFormat,
+  JSON: 'JSON' as DiagramFormat,
+} as const;
+
 export type JobType = 'FORWARD' | 'REVERSE';
+
+export const JobType = {
+  FORWARD: 'FORWARD' as JobType,
+  REVERSE: 'REVERSE' as JobType,
+} as const;
+
 export type JobStatus = 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED';
 
+export const JobStatus = {
+  PENDING: 'PENDING' as JobStatus,
+  RUNNING: 'RUNNING' as JobStatus,
+  COMPLETED: 'COMPLETED' as JobStatus,
+  FAILED: 'FAILED' as JobStatus,
+} as const;
+
 export type Visibility = 'PUBLIC' | 'PRIVATE' | 'PROTECTED' | 'PACKAGE';
+
+export const Visibility = {
+  PUBLIC: 'PUBLIC' as Visibility,
+  PRIVATE: 'PRIVATE' as Visibility,
+  PROTECTED: 'PROTECTED' as Visibility,
+  PACKAGE: 'PACKAGE' as Visibility,
+} as const;
 
 export interface Point {
   x: number;
@@ -119,6 +179,19 @@ export type RelationshipType =
   | 'TRANSITION'
   | 'CONTROL_FLOW'
   | 'OBJECT_FLOW';
+
+export const RelationshipType = {
+  ASSOCIATION: 'ASSOCIATION' as RelationshipType,
+  AGGREGATION: 'AGGREGATION' as RelationshipType,
+  COMPOSITION: 'COMPOSITION' as RelationshipType,
+  GENERALIZATION: 'GENERALIZATION' as RelationshipType,
+  REALIZATION: 'REALIZATION' as RelationshipType,
+  DEPENDENCY: 'DEPENDENCY' as RelationshipType,
+  MESSAGE: 'MESSAGE' as RelationshipType,
+  TRANSITION: 'TRANSITION' as RelationshipType,
+  CONTROL_FLOW: 'CONTROL_FLOW' as RelationshipType,
+  OBJECT_FLOW: 'OBJECT_FLOW' as RelationshipType,
+} as const;
 
 export interface ModelMetadata {
   name: string;
@@ -228,4 +301,10 @@ export interface ParseWarning {
     column: number;
   };
   code: string;
+}
+
+export interface ParserOptions {
+  diagramType?: DiagramType;
+  strictMode?: boolean;
+  includePosition?: boolean;
 }

@@ -21,7 +21,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@uml-platform/core": "workspace:*",
+    "@uml-platform/core": "file:../core",
     "clsx": "^2.0.0",
     "tailwind-merge": "^2.1.0"
   },

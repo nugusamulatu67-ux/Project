@@ -1,6 +1,6 @@
 import { useRef, useEffect, useState, useCallback } from 'react';
 import { DiagramType, Point } from '@uml-platform/core';
-import { EditorElement, EditorConnection, EditorState, PaletteItem, getPaletteForDiagramType } from './types';
+import { EditorElement, EditorConnection, EditorState, PaletteItem, getPaletteForDiagramType } from '../types';
 
 interface UMLEditorProps {
   diagramType: DiagramType;
@@ -49,10 +49,10 @@ export function UMLEditor({ diagramType, initialState, onChange, readOnly = fals
       paper.on('cell:pointerdown', (cellView: any) => {
         if (readOnly) return;
         const id = cellView.model.id;
-        setState(prev => ({
+        setState((prev: EditorState) => ({
           ...prev,
           selectedIds: prev.selectedIds.includes(id)
-            ? prev.selectedIds.filter(s => s !== id)
+            ? prev.selectedIds.filter((s: string) => s !== id)
             : [...prev.selectedIds, id],
         }));
       });
@@ -60,7 +60,7 @@ export function UMLEditor({ diagramType, initialState, onChange, readOnly = fals
       // Handle blank area click to deselect
       paper.on('blank:pointerdown', () => {
         if (readOnly) return;
-        setState(prev => ({ ...prev, selectedIds: [] }));
+        setState((prev: EditorState) => ({ ...prev, selectedIds: [] }));
       });
 
       // Handle element move
@@ -92,51 +92,51 @@ export function UMLEditor({ diagramType, initialState, onChange, readOnly = fals
     };
   }, [diagramType, readOnly, state.gridSize]);
 
-  const updateStateFromGraph = useCallback((graph: any) => {
-    const elements = new Map<EditorElement>();
-    const connections = new Map<EditorConnection>();
+    const updateStateFromGraph = useCallback((graph: any) => {
+      const elements = new Map<string, EditorElement>();
+      const connections = new Map<string, EditorConnection>();
 
-    graph.getElements().forEach((cell: any) => {
-      const position = cell.position();
-      const size = cell.size();
-      elements.set(cell.id, {
-        id: cell.id,
-        type: cell.get('elementType') as any,
-        name: cell.attr('label/text') || '',
-        position: { x: position.x, y: position.y },
-        size: { width: size.width, height: size.height },
-        properties: [],
-        operations: [],
-        annotations: [],
+      graph.getElements().forEach((cell: any) => {
+        const position = cell.position();
+        const size = cell.size();
+        elements.set(cell.id, {
+          id: cell.id,
+          type: cell.get('elementType') as any,
+          name: cell.attr('label/text') || '',
+          position: { x: position.x, y: position.y },
+          size: { width: size.width, height: size.height },
+          properties: [],
+          operations: [],
+          annotations: [],
+        });
       });
-    });
 
-    graph.getLinks().forEach((link: any) => {
-      const vertices = link.get('vertices') || [];
-      connections.set(link.id, {
-        id: link.id,
-        type: link.get('connectionType') as any,
-        source: link.get('source').id,
-        target: link.get('target').id,
-        vertices: vertices.map((v: any) => ({ x: v.x, y: v.y })),
-        labels: [],
+      graph.getLinks().forEach((link: any) => {
+        const vertices = link.get('vertices') || [];
+        connections.set(link.id, {
+          id: link.id,
+          type: link.get('connectionType') as any,
+          source: link.get('source').id,
+          target: link.get('target').id,
+          vertices: vertices.map((v: any) => ({ x: v.x, y: v.y })),
+          labels: [],
+        });
       });
-    });
 
-    setState(prev => {
-      const newState = { ...prev, elements, connections };
-      onChange?.(newState);
-      return newState;
-    });
-  }, [onChange]);
+      setState((prev: EditorState) => {
+        const newState = { ...prev, elements, connections };
+        onChange?.(newState);
+        return newState;
+      });
+    }, [onChange]);
 
   const addElement = useCallback((type: PaletteItem['type'], position: Point) => {
     if (readOnly || !paperRef.current) return;
 
-    const { graph, paper } = paperRef.current;
+    const { graph } = paperRef.current;
     const { shapes } = require('jointjs');
 
-    let element;
+    let element: any;
     const elementType = type as string;
 
     // Create element based on type
@@ -179,42 +179,42 @@ export function UMLEditor({ diagramType, initialState, onChange, readOnly = fals
     return element.id;
   }, [readOnly]);
 
-  const addConnection = useCallback((sourceId: string, targetId: string, type: PaletteItem['type']) => {
-    if (readOnly || !paperRef.current) return;
-
-    const { graph } = paperRef.current;
-    const { shapes } = require('jointjs');
-
-    const link = new shapes.standard.Link({
-      source: { id: sourceId },
-      target: { id: targetId },
-      attrs: {
-        line: { stroke: '#64748b', strokeWidth: 2 },
-      },
-    });
-    link.set('connectionType', type);
-
-    graph.addCell(link);
-    return link.id;
-  }, [readOnly]);
+  // const addConnection = useCallback((sourceId: string, targetId: string, type: PaletteItem['type']) => {
+  //   if (readOnly || !paperRef.current) return;
+  //
+  //   const { graph } = paperRef.current;
+  //   const { shapes } = require('jointjs');
+  //
+  //   const link = new shapes.standard.Link({
+  //     source: { id: sourceId },
+  //     target: { id: targetId },
+  //     attrs: {
+  //       line: { stroke: '#64748b', strokeWidth: 2 },
+  //     },
+  //   });
+  //   link.set('connectionType', type);
+  //
+  //   graph.addCell(link);
+  //   return link.id;
+  // }, [readOnly]);
 
   // Render palette sidebar
-  const categories = [...new Set(palette.map(item => item.category))];
+  const categories = [...new Set(palette.map((item: PaletteItem) => item.category))];
 
   return (
     <div className="flex h-full bg-gray-50" ref={containerRef}>
       {!readOnly && (
         <aside className="w-64 bg-white border-r border-gray-200 p-4 overflow-y-auto">
           <h3 className="font-semibold text-gray-900 mb-4">Palette</h3>
-          {categories.map(category => (
+          {categories.map((category: string) => (
             <div key={category} className="mb-4">
               <h4 className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-2">
                 {category}
               </h4>
               <div className="space-y-1">
                 {palette
-                  .filter(item => item.category === category)
-                  .map(item => (
+                  .filter((item: PaletteItem) => item.category === category)
+                  .map((item: PaletteItem) => (
                     <button
                       key={item.type}
                       className="w-full px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 rounded transition-colors"

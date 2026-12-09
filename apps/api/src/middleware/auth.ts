@@ -5,6 +5,21 @@ export async function authMiddleware(app: FastifyInstance) {
   // Decorate request with user
   app.decorateRequest('user', null);
 
+  // Add authenticate decorator
+  app.decorate('authenticate', async (request: FastifyRequest, reply: FastifyReply) => {
+    const authHeader = request.headers.authorization;
+    if (!authHeader?.startsWith('Bearer ')) {
+      return reply.code(401).send({ error: 'Missing or invalid authorization header' });
+    }
+
+    try {
+      const decoded = await request.jwtVerify<{ userId: string; email: string }>();
+      request.user = { id: decoded.userId, email: decoded.email };
+    } catch (err) {
+      return reply.code(401).send({ error: 'Invalid or expired token' });
+    }
+  });
+
   // Add auth hook
   app.addHook('preHandler', async (request: FastifyRequest, reply: FastifyReply) => {
     // Skip auth for public routes
@@ -24,8 +39,7 @@ export async function authMiddleware(app: FastifyInstance) {
         return reply.code(401).send({ error: 'Missing or invalid authorization header' });
       }
 
-      const token = authHeader.slice(7);
-      const decoded = await request.jwtVerify<{ userId: string; email: string }>(token);
+      const decoded = await request.jwtVerify<{ userId: string; email: string }>();
       
       // Attach user to request
       request.user = { id: decoded.userId, email: decoded.email };
@@ -44,8 +58,7 @@ export async function optionalAuthMiddleware(app: FastifyInstance) {
     }
 
     try {
-      const token = authHeader.slice(7);
-      const decoded = await request.jwtVerify<{ userId: string; email: string }>(token);
+      const decoded = await request.jwtVerify<{ userId: string; email: string }>();
       request.user = { id: decoded.userId, email: decoded.email };
     } catch {
       // Ignore invalid tokens for optional auth
