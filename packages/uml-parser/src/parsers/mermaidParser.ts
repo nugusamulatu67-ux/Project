@@ -163,13 +163,15 @@ export class MermaidParser extends BaseParser {
         continue;
       }
 
-      // Relationships
-      const relMatch = line.match(/^(\w+)\s*(--|\.\.|<\|--|\*--|o--)\s*(\w+)(?:\s*:\s*(.+))?/);
+      // Relationships (with optional quoted multiplicities, e.g. User "1" -- "many" Project : owns)
+      const relMatch = line.match(/^(\w+)(?:\s+"([^"]*)")?\s*(<\|--|--\|>|<\|..|\.\.|\*\-\-|o\-\-|-->|\.\.>|--)\s*(?:"([^"]*)"\s*)?(\w+)(?:\s*:\s*(.+))?$/);
       if (relMatch) {
         const source = relMatch[1]!;
-        const relType = relMatch[2]!;
-        const target = relMatch[3]!;
-        const label = relMatch[4];
+        const sourceMult = relMatch[2];
+        const relType = relMatch[3]!;
+        const targetMult = relMatch[4];
+        const target = relMatch[5]!;
+        const label = relMatch[6];
         if (source && target) {
           const relationshipType = this.parseRelationshipType(relType);
           this.relationships.push({
@@ -177,6 +179,10 @@ export class MermaidParser extends BaseParser {
             target,
             type: relationshipType,
             label: label?.trim(),
+            multiplicity: {
+              source: this.parseMermaidMultiplicity(sourceMult),
+              target: this.parseMermaidMultiplicity(targetMult),
+            },
           });
         }
         continue;
@@ -268,10 +274,25 @@ export class MermaidParser extends BaseParser {
       case '--': return RelationshipType.ASSOCIATION;
       case '..': return RelationshipType.DEPENDENCY;
       case '<|--': return RelationshipType.GENERALIZATION;
+      case '--|>': return RelationshipType.GENERALIZATION;
+      case '<|..': return RelationshipType.REALIZATION;
+      case '..>': return RelationshipType.DEPENDENCY;
+      case '-->': return RelationshipType.ASSOCIATION;
       case '*--': return RelationshipType.COMPOSITION;
       case 'o--': return RelationshipType.AGGREGATION;
       default: return RelationshipType.ASSOCIATION;
     }
+  }
+
+  private parseMermaidMultiplicity(raw?: string): Multiplicity {
+    if (!raw) return this.createMultiplicity(0, 1);
+    const value = raw.trim();
+    if (value === '*' || value.toLowerCase() === 'many') return this.createMultiplicity(0, '*');
+    const range = value.match(/^(\d+)\.\.(\d+|\*)$/);
+    if (range) return this.createMultiplicity(parseInt(range[1]!, 10), range[2] === '*' ? '*' : parseInt(range[2]!, 10));
+    const num = parseInt(value, 10);
+    if (!Number.isNaN(num)) return this.createMultiplicity(num, num);
+    return this.createMultiplicity(0, 1);
   }
 
   private async parseSequenceDiagram(content: string): Promise<void> {
@@ -331,7 +352,7 @@ export class MermaidParser extends BaseParser {
         rel.type,
         rel.source,
         rel.target,
-        { name: rel.label }
+        { name: rel.label, multiplicity: rel.multiplicity?.target }
       );
       relationships.push(relationship);
     }

@@ -133,7 +133,7 @@ export class XMIParser extends BaseParser {
     return new Promise((resolve, reject) => {
       parseString(content, {
         explicitArray: true,
-        mergeAttrs: true,
+        mergeAttrs: false,
         ignoreAttrs: false,
         attrkey: '$',
         charkey: '_',
