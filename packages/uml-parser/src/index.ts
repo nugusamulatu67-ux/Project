@@ -68,7 +68,7 @@ export class UMLParser {
       // Validate and convert JSON to UMLModel
       if (this.isValidUMLModel(data)) {
         return {
-          model: data as UMLModel,
+          model: hydrateModelFromJson(data),
           errors: [],
           warnings: [],
         };
@@ -154,3 +154,47 @@ export { MermaidParser } from './parsers/mermaidParser';
 export { PlantUMLParser } from './parsers/plantumlParser';
 export { XMIParser } from './parsers/xmiParser';
 export { BaseParser } from './models/baseParser';
+
+/** Rehydrate a plain-object UML model (as produced by JSON serialization) into Maps/Dates. */
+export function hydrateModelFromJson(data: any): UMLModel {
+  const toMap = (value: unknown): Map<string, any> => {
+    if (value instanceof Map) return value;
+    if (Array.isArray(value)) return new Map(value.map((v: any) => [v.id ?? v.name, v]));
+    if (value && typeof value === 'object') return new Map(Object.entries(value));
+    return new Map();
+  };
+
+  const elements = new Map<string, any>();
+  for (const [key, raw] of toMap(data.elements)) {
+    const el: any = raw ?? {};
+    elements.set(el.id ?? key, {
+      ...el,
+      properties: toMap(el.properties),
+      operations: el.operations ?? [],
+      annotations: el.annotations ?? [],
+    });
+  }
+
+  const relationships = (data.relationships ?? []).map((rel: any) => ({
+    ...rel,
+    properties: toMap(rel.properties),
+  }));
+
+  return {
+    metadata: {
+      name: data.metadata?.name ?? 'Parsed Model',
+      version: data.metadata?.version ?? '1.0.0',
+      createdAt: data.metadata?.createdAt ? new Date(data.metadata.createdAt) : new Date(),
+      updatedAt: data.metadata?.updatedAt ? new Date(data.metadata.updatedAt) : new Date(),
+      author: data.metadata?.author,
+      description: data.metadata?.description,
+    },
+    elements,
+    relationships,
+    diagrams: toMap(data.diagrams),
+  } as UMLModel;
+}
+
+export function deserializeModelFromJson(content: string): UMLModel {
+  return hydrateModelFromJson(JSON.parse(content));
+}

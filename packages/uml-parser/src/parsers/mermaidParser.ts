@@ -23,7 +23,7 @@ import {
 
 interface MermaidClassDef {
   id: string;
-  type: 'class' | 'interface' | 'abstract' | 'enum';
+  type: 'class' | 'interface' | 'abstract' | 'enum' | 'lifeline' | 'actor' | 'state' | 'initial' | 'final' | 'choice' | 'action' | 'decision';
   name: string;
   members: MermaidMember[];
   generics?: string[];
@@ -109,6 +109,7 @@ export class MermaidParser extends BaseParser {
     if (trimmed.startsWith('usecasediagram') || trimmed.startsWith('use case diagram')) return DiagramType.USE_CASE;
     if (trimmed.startsWith('componentdiagram') || trimmed.startsWith('component diagram')) return DiagramType.COMPONENT;
     if (trimmed.startsWith('deploymentdiagram') || trimmed.startsWith('deployment diagram')) return DiagramType.DEPLOYMENT;
+    if (trimmed.startsWith('flowchart') || trimmed.startsWith('graph')) return DiagramType.ACTIVITY;
     return DiagramType.CLASS; // default
   }
 
@@ -235,7 +236,6 @@ export class MermaidParser extends BaseParser {
       const vis = fieldMatch[1]!;
       const name = fieldMatch[2]!;
       const type = fieldMatch[3]!;
-      const defaultValue = fieldMatch[4];
       if (!name) return null;
       return {
         type: 'field',
@@ -243,6 +243,31 @@ export class MermaidParser extends BaseParser {
         name,
         returnType: type,
         isStatic: line.includes('$') || line.includes('static'),
+        isAbstract: false,
+      };
+    }
+
+    // Type-first field (Mermaid style): +String email
+    const typeFirst = line.match(/^([+\-#~])\s*(\w+)\s+(\w+)(?:\s*=\s*(.+))?\s*$/);
+    if (typeFirst) {
+      return {
+        type: 'field',
+        visibility: this.parseVisibility(typeFirst[1]!),
+        name: typeFirst[3]!,
+        returnType: typeFirst[2]!,
+        isStatic: line.includes('$') || line.includes('static'),
+        isAbstract: false,
+      };
+    }
+
+    // Bare enum value: ADMIN
+    if (/^[A-Z][A-Z0-9_]*$/.test(line)) {
+      return {
+        type: 'field',
+        visibility: Visibility.PUBLIC,
+        name: line,
+        returnType: 'string',
+        isStatic: true,
         isAbstract: false,
       };
     }
@@ -295,19 +320,140 @@ export class MermaidParser extends BaseParser {
     return this.createMultiplicity(0, 1);
   }
 
+  private ensureElement(id: string, type: MermaidClassDef['type'], name?: string): void {
+    if (!id || this.classDefs.has(id)) return;
+    this.classDefs.set(id, { id, type, name: name ?? id, members: [] });
+  }
+
   private async parseSequenceDiagram(content: string): Promise<void> {
-    // TODO: Implement sequence diagram parsing
-    this.addWarning('Sequence diagram parsing not fully implemented yet');
+    for (const rawLine of content.split('\n')) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('%%') || line === 'sequenceDiagram' || line === 'autonumber') continue;
+
+      const decl = line.match(/^(participant|actor)\s+(\S+)(?:\s+as\s+(.+))?$/);
+      if (decl) {
+        const kind = decl[1]!;
+        const token = decl[2]!.replace(/^"|"$/g, '');
+        const label = (decl[3] ?? token).replace(/^"|"$/g, '').trim();
+        this.ensureElement(token, kind === 'actor' ? 'actor' : 'lifeline', label);
+        continue;
+      }
+
+      const msg = line.match(/^([A-Za-z_][\w]*)\s*(-->>|->>|--x|-x|--\)|-\)|-\.->|-\.|-->|->)\s*([A-Za-z_][\w]*)\s*(?::\s*(.*))?$/);
+      if (msg) {
+        const source = msg[1]!;
+        const target = msg[3]!;
+        this.ensureElement(source, 'lifeline');
+        this.ensureElement(target, 'lifeline');
+        this.relationships.push({
+          source,
+          target,
+          type: RelationshipType.MESSAGE,
+          label: msg[4]?.trim(),
+        });
+      }
+    }
   }
 
   private async parseStateDiagram(content: string): Promise<void> {
-    // TODO: Implement state diagram parsing
-    this.addWarning('State diagram parsing not fully implemented yet');
+    const ensureState = (token: string): string => {
+      if (token === '[*]') return token; // handled by caller direction
+      this.ensureElement(token, 'state');
+      return token;
+    };
+
+    for (const rawLine of content.split('\n')) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('%%') || line.startsWith('stateDiagram') || line.startsWith('stateDef')) continue;
+
+      const transition = line.match(/^(\[\*\]|[A-Za-z_][\w]*)\s*-->\s*(\[\*\]|[A-Za-z_][\w]*)\s*(?::\s*(.+))?$/);
+      if (transition) {
+        const [, rawSource, rawTarget, label] = transition;
+        let source: string;
+        let target: string;
+        if (rawSource === '[*]') {
+          this.ensureElement('__initial__', 'initial', '[*]');
+          source = '__initial__';
+        } else {
+          source = ensureState(rawSource!);
+        }
+        if (rawTarget === '[*]') {
+          this.ensureElement('__final__', 'final', '[*]');
+          target = '__final__';
+        } else {
+          target = ensureState(rawTarget!);
+        }
+        this.relationships.push({
+          source,
+          target,
+          type: RelationshipType.TRANSITION,
+          label: label?.trim(),
+        });
+        continue;
+      }
+
+      const stateDecl = line.match(/^state\s+([A-Za-z_][\w]*)(?:\s+<<(\w+)>>)?\s*\{?\s*$/);
+      if (stateDecl && !line.includes('-->')) {
+        const type = stateDecl[2] === 'choice' ? 'choice' : 'state';
+        this.ensureElement(stateDecl[1]!, type as MermaidClassDef['type']);
+      }
+    }
   }
 
   private async parseActivityDiagram(content: string): Promise<void> {
-    // TODO: Implement activity diagram parsing
-    this.addWarning('Activity diagram parsing not fully implemented yet');
+    const labels = new Map<string, string>();
+    const decisions = new Set<string>();
+
+    const registerNode = (id: string, label?: string, isDecision = false) => {
+      if (label) labels.set(id, label.replace(/^"|"$/g, '').trim());
+      if (isDecision) decisions.add(id);
+      this.ensureElement(id, isDecision ? 'decision' : 'action', labels.get(id) ?? id);
+    };
+
+    for (const rawLine of content.split('\n')) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('%%')) continue;
+      if (/^(flowchart|graph|subgraph|end\b|classDef|class|style|click|direction\b)/.test(line)) continue;
+
+      // Collect node labels/shapes anywhere on the line: A[Rect], A(Round), A{Decision}, A([Stadium]), A((Circle)), A[[Sub]]
+      const labelRe = /([A-Za-z_][\w]*)\s*(?:\[\[([^\]]+)\]\]|\(\[([^\]]+)\]\)|\(\(([^)]+)\)\)|\{([^}]+)\}|\[([^\]]+)\]|\(([^)]+)\))/g;
+      let lm: RegExpExecArray | null;
+      while ((lm = labelRe.exec(line)) !== null) {
+        const id = lm[1]!;
+        const label = lm[2] ?? lm[3] ?? lm[4] ?? lm[5] ?? lm[6] ?? lm[7];
+        registerNode(id, label, lm[5] !== undefined);
+      }
+
+      // Edges: split on arrows to support chains A --> B --> C
+      if (!line.includes('-->') && !line.includes('-.->') && !line.includes('==>') && !line.includes('---')) continue;
+      const tokens = line.split(/\s*(?:-->|-.->|==>|---)\s*/);
+      let prevId: string | null = null;
+      let prevLabel: string | undefined;
+      for (let ti = 0; ti < tokens.length; ti++) {
+        const token = tokens[ti]!;
+        let label: string | undefined;
+        let idPart = token;
+        const pipe = token.match(/^\|([^|]*)\|\s*(.*)$/);
+        if (pipe && ti > 0) {
+          label = pipe[1];
+          idPart = pipe[2] ?? '';
+        }
+        const idMatch = idPart.match(/([A-Za-z_][\w]*)/);
+        if (!idMatch) continue;
+        const id = idMatch[1]!;
+        registerNode(id, labels.get(id), decisions.has(id));
+        if (prevId) {
+          this.relationships.push({
+            source: prevId,
+            target: id,
+            type: RelationshipType.CONTROL_FLOW,
+            label: label ?? prevLabel,
+          });
+        }
+        prevId = id;
+        prevLabel = label;
+      }
+    }
   }
 
   private buildModel(): UMLModel {
@@ -370,6 +516,14 @@ export class MermaidParser extends BaseParser {
       case 'interface': return 'INTERFACE';
       case 'abstract': return 'ABSTRACT_CLASS';
       case 'enum': return 'ENUM';
+      case 'lifeline': return 'LIFELINE';
+      case 'actor': return 'ACTOR';
+      case 'state': return 'STATE';
+      case 'initial': return 'INITIAL_STATE';
+      case 'final': return 'FINAL_STATE';
+      case 'choice': return 'CHOICE';
+      case 'action': return 'ACTION';
+      case 'decision': return 'DECISION';
       default: return 'CLASS';
     }
   }

@@ -16,6 +16,10 @@
   },
   "dependencies": {
     "@uml-platform/core": "file:../../packages/core",
+    "@uml-platform/uml-parser": "file:../../packages/uml-parser",
+    "@uml-platform/code-generators": "file:../../packages/code-generators",
+    "@uml-platform/code-parsers": "file:../../packages/code-parsers",
+    "@uml-platform/uml-renderer": "file:../../packages/uml-renderer",
     "@prisma/client": "^5.7.0",
     "bullmq": "^5.0.0",
     "ioredis": "^5.3.2",

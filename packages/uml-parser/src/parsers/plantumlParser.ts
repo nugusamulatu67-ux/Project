@@ -24,7 +24,7 @@ import {
 interface PlantUMLClassDef {
   id: string;
   name: string;
-  type: 'class' | 'interface' | 'abstract' | 'enum' | 'annotation';
+  type: 'class' | 'interface' | 'abstract' | 'enum' | 'annotation' | 'lifeline' | 'actor' | 'state' | 'initial' | 'final' | 'choice' | 'action' | 'decision' | 'merge' | 'fork';
   stereotype?: string;
   members: PlantUMLMember[];
   generics?: string[];
@@ -115,19 +115,34 @@ export class PlantUMLParser extends BaseParser {
 
   private detectDiagramType(content: string): DiagramType {
     const trimmed = content.trim();
-    if (trimmed.startsWith('@startuml')) {
-      const firstLine = trimmed.split('\n')[1]?.toLowerCase() || '';
-      if (firstLine.includes('class')) return DiagramType.CLASS;
-      if (firstLine.includes('sequence')) return DiagramType.SEQUENCE;
-      if (firstLine.includes('state')) return DiagramType.STATE;
-      if (firstLine.includes('activity')) return DiagramType.ACTIVITY;
-      if (firstLine.includes('usecase') || firstLine.includes('use case')) return DiagramType.USE_CASE;
-      if (firstLine.includes('component')) return DiagramType.COMPONENT;
-      if (firstLine.includes('deployment')) return DiagramType.DEPLOYMENT;
-      if (firstLine.includes('object')) return DiagramType.OBJECT;
-      if (firstLine.includes('package')) return DiagramType.PACKAGE;
-      return DiagramType.CLASS;
+    if (!trimmed.startsWith('@startuml')) return DiagramType.CLASS;
+
+    const lines = trimmed.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('@') && !l.startsWith("'"));
+    const first = (lines[0] ?? '').toLowerCase();
+
+    if (/^(class|interface|abstract|enum|annotation)\b/.test(first)) return DiagramType.CLASS;
+    if (first.includes('state')) return DiagramType.STATE;
+    if (first.includes('activity')) return DiagramType.ACTIVITY;
+    if (first.includes('usecase') || first.includes('use case')) return DiagramType.USE_CASE;
+    if (first.includes('component')) return DiagramType.COMPONENT;
+    if (first.includes('deployment')) return DiagramType.DEPLOYMENT;
+    if (first.includes('object')) return DiagramType.OBJECT;
+
+    // Heuristic detection from body lines (most PlantUML has no keyword line)
+    if (lines.some(l => l.startsWith('[*]') || /^state\s+/.test(l))) {
+      return DiagramType.STATE;
     }
+    if (lines.some(l => /^:\s*.+;$/.test(l) || /^(start|stop|kill|endif|endwhile|endfork|endsplit)$/.test(l) || /^if\s*\(/.test(l) || /^while\s*\(/.test(l) || /^fork$/.test(l) || /^split$/.test(l))) {
+      return DiagramType.ACTIVITY;
+    }
+    if (lines.some(l =>
+      /^(participant|actor|boundary|control|entity|database|queue|collections?|create)\b/.test(l) ||
+      /^\w+\s*(<<-->>|<<--x|<<--\)|-->>|->>|--x|-->|->|-\.|<-)\s*"?\w+"?\s*(?:\+\+|--)?\s*:/.test(l) ||
+      /^\w+\s*(->>|-->|->)\s*\w+\s*$/.test(l),
+    )) {
+      return DiagramType.SEQUENCE;
+    }
+
     return DiagramType.CLASS;
   }
 
@@ -265,6 +280,20 @@ export class PlantUMLParser extends BaseParser {
       };
     }
 
+    // Type-first field: +String email
+    const typeFirst = line.match(/^([+\-#~])\s*(\w+)\s+(\w+)(?:\s*=\s*(.+))?\s*$/);
+    if (typeFirst) {
+      return {
+        type: 'field',
+        visibility: this.parseVisibility(typeFirst[1]!),
+        name: typeFirst[3]!,
+        typeStr: typeFirst[2]!,
+        isStatic: line.includes('{static}') || line.includes('static'),
+        isAbstract: false,
+        annotations: this.parseAnnotations(line),
+      };
+    }
+
     return null;
   }
 
@@ -324,16 +353,175 @@ export class PlantUMLParser extends BaseParser {
     }
   }
 
+  private ensureElement(id: string, type: PlantUMLClassDef['type'], name?: string): void {
+    if (!id || this.classDefs.has(id)) return;
+    this.classDefs.set(id, { id, type, name: name ?? id, members: [] });
+  }
+
   private parseSequenceDiagram(content: string): void {
-    this.addWarning('Sequence diagram parsing not fully implemented yet');
+    const nameToken = /(?:"([^"]+)"|([A-Za-z_][\w]*))/;
+    for (const rawLine of content.split('\n')) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('@') || line.startsWith("'")) continue;
+
+      const decl = line.match(/^(participant|actor|boundary|control|entity|database|queue|collections?)\s+(?:\"([^\"]+)\"|(\w+))(?:\s+as\s+(\w+))?(?:\s+#\w+)?\s*$/);
+      if (decl) {
+        const kind = decl[1]!;
+        const label = decl[2] ?? decl[3]!;
+        const id = decl[4] ?? label;
+        this.ensureElement(id, kind === 'actor' ? 'actor' : 'lifeline', label);
+        continue;
+      }
+
+      const msg = line.match(new RegExp(`^${nameToken.source}\\s*(<<-->>|<<--x|<<--\\)|<<-->>|<<--|<--|-->>|->>|--x|-->|->|-\\.|<-)\\s*${nameToken.source}\\s*(?:\\+\\+|--)?\\s*(?::\\s*(.*))?$`));
+      if (msg) {
+        const arrow = msg[3]!;
+        let source = msg[1] ?? msg[2]!;
+        let target = msg[4] ?? msg[5]!;
+        if (arrow.startsWith('<')) {
+          [source, target] = [target, source];
+        }
+        this.ensureElement(source, 'lifeline');
+        this.ensureElement(target, 'lifeline');
+        this.relationships.push({
+          source,
+          target,
+          type: RelationshipType.MESSAGE,
+          label: msg[6]?.trim(),
+        });
+      }
+    }
   }
 
   private parseStateDiagram(content: string): void {
-    this.addWarning('State diagram parsing not fully implemented yet');
+    for (const rawLine of content.split('\n')) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('@') || line.startsWith("'") || line === '}') continue;
+
+      const transition = line.match(/^(\[\*\]|[\w"]+)\s*-->\s*(\[\*\]|[\w"]+)\s*(?::\s*(.+))?$/);
+      if (transition) {
+        const [, rawSource, rawTarget, label] = transition;
+        let source: string;
+        let target: string;
+        if (rawSource === '[*]') {
+          this.ensureElement('__initial__', 'initial', '[*]');
+          source = '__initial__';
+        } else {
+          source = rawSource!.replace(/"/g, '');
+          this.ensureElement(source, 'state');
+        }
+        if (rawTarget === '[*]') {
+          this.ensureElement('__final__', 'final', '[*]');
+          target = '__final__';
+        } else {
+          target = rawTarget!.replace(/"/g, '');
+          this.ensureElement(target, 'state');
+        }
+        this.relationships.push({
+          source,
+          target,
+          type: RelationshipType.TRANSITION,
+          label: label?.trim(),
+        });
+        continue;
+      }
+
+      const stateDecl = line.match(/^state\s+(?:"([^"]+)"|(\w+))(?:\s+as\s+(\w+))?(?:\s+<<(\w+)>>)?\s*\{?\s*$/);
+      if (stateDecl) {
+        const label = stateDecl[1] ?? stateDecl[2]!;
+        const id = stateDecl[3] ?? label;
+        const type = stateDecl[4] === 'choice' ? 'choice' : 'state';
+        this.ensureElement(id, type as PlantUMLClassDef['type'], label);
+      }
+    }
   }
 
   private parseActivityDiagram(content: string): void {
-    this.addWarning('Activity diagram parsing not fully implemented yet');
+    let prevId: string | null = null;
+    let counter = 0;
+    const chain = (id: string) => {
+      if (prevId && prevId !== id) {
+        this.relationships.push({ source: prevId, target: id, type: RelationshipType.CONTROL_FLOW });
+      }
+      prevId = id;
+    };
+
+    for (const rawLine of content.split('\n')) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('@') || line.startsWith("'")) continue;
+
+      if (line === 'start') {
+        this.ensureElement('__start__', 'initial', 'Start');
+        chain('__start__');
+        continue;
+      }
+      if (line === 'stop' || line === 'kill') {
+        this.ensureElement('__stop__', 'final', 'Stop');
+        chain('__stop__');
+        continue;
+      }
+
+      const conditional = line.match(/^(if|while)\s*\((.+)\)\s*(?:then)?\s*$/) ?? line.match(/^(if|while)\s+(.+?)\s*(?:then)?\s*$/);
+      if (conditional) {
+        counter++;
+        const id = `decision_${counter}`;
+        this.ensureElement(id, 'decision', conditional[2]!.trim());
+        chain(id);
+        continue;
+      }
+
+      if (/^else\b/.test(line) || line === 'endif' || line === 'endwhile') {
+        counter++;
+        const id = `merge_${counter}`;
+        this.ensureElement(id, 'merge', line === 'endif' || line === 'endwhile' ? 'Merge' : 'Else');
+        chain(id);
+        continue;
+      }
+
+      if (line === 'fork' || line === 'split' || line === 'fork again' || line === 'split again') {
+        counter++;
+        const id = `fork_${counter}`;
+        this.ensureElement(id, 'fork', 'Fork');
+        chain(id);
+        continue;
+      }
+      if (line === 'endfork' || line === 'endsplit') {
+        counter++;
+        const id = `join_${counter}`;
+        this.ensureElement(id, 'merge', 'Join');
+        chain(id);
+        continue;
+      }
+
+      const action = line.match(/^:\s*(.+?)\s*;\s*$/);
+      if (action) {
+        const text = action[1]!.trim();
+        const baseId = text.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'action';
+        let id = baseId;
+        let n = 1;
+        while (this.classDefs.has(id) && this.classDefs.get(id)!.name !== text) {
+          n++;
+          id = `${baseId}_${n}`;
+        }
+        this.ensureElement(id, 'action', text);
+        chain(id);
+        continue;
+      }
+
+      // Explicit link: A --> B style activity links (beta syntax)
+      const link = line.match(/^(\w+)\s*(?:-\[#[^\]]*\]->|-->)\s*(\w+)\s*(?::\s*(.+))?$/);
+      if (link) {
+        this.ensureElement(link[1]!, 'action');
+        this.ensureElement(link[2]!, 'action');
+        this.relationships.push({
+          source: link[1]!,
+          target: link[2]!,
+          type: RelationshipType.CONTROL_FLOW,
+          label: link[3]?.trim(),
+        });
+        prevId = link[2]!;
+      }
+    }
   }
 
   private parseUseCaseDiagram(content: string): void {
@@ -407,6 +595,16 @@ export class PlantUMLParser extends BaseParser {
       case 'abstract': return 'ABSTRACT_CLASS';
       case 'enum': return 'ENUM';
       case 'annotation': return 'CLASS'; // with stereotype
+      case 'lifeline': return 'LIFELINE';
+      case 'actor': return 'ACTOR';
+      case 'state': return 'STATE';
+      case 'initial': return 'INITIAL_STATE';
+      case 'final': return 'FINAL_STATE';
+      case 'choice': return 'CHOICE';
+      case 'action': return 'ACTION';
+      case 'decision': return 'DECISION';
+      case 'merge': return 'MERGE';
+      case 'fork': return 'FORK';
       default: return 'CLASS';
     }
   }

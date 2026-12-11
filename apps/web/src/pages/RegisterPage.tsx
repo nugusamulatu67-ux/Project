@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
+import { register as apiRegister, apiErrorMessage } from '../lib/api';
 
 export function RegisterPage() {
   const [name, setName] = useState('');
@@ -29,15 +30,11 @@ export function RegisterPage() {
     setIsLoading(true);
 
     try {
-      // TODO: Implement actual API call
-      // const response = await api.register(name, email, password);
-      // login(response.user, response.token);
-      
-      // Mock registration for development
-      login({ id: '1', email, name }, 'mock-token');
+      const { user, token } = await apiRegister(name || undefined, email, password);
+      login(user, token);
       navigate('/dashboard');
     } catch (err) {
-      setError('Registration failed. Please try again.');
+      setError(apiErrorMessage(err, 'Registration failed. Please try again.'));
     } finally {
       setIsLoading(false);
     }

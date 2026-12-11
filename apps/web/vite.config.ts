@@ -7,6 +7,11 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      // core ships CJS with __exportStar re-exports, which Rollup cannot statically
+      // analyze for named imports; bundle workspace ESM/TS sources directly instead.
+      '@uml-platform/core': path.resolve(__dirname, '../../packages/core/src/types.ts'),
+      '@uml-platform/uml-parser': path.resolve(__dirname, '../../packages/uml-parser/src/index.ts'),
+      '@uml-platform/sketch-editor': path.resolve(__dirname, '../../packages/sketch-editor/src/index.ts'),
     },
   },
   server: {

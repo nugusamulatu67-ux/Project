@@ -2,6 +2,8 @@ import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { prisma } from '../services/prisma';
 import { DiagramType, DiagramFormat } from '@uml-platform/core';
+import { UMLParser } from '@uml-platform/uml-parser';
+import { renderDiagram } from '@uml-platform/uml-renderer';
 
 const createDiagramSchema = z.object({
   name: z.string().min(1).max(100),
@@ -153,7 +155,7 @@ export async function diagramRoutes(app: FastifyInstance) {
     preHandler: [app.authenticate],
   }, async (request, reply) => {
     const { id } = request.params as { id: string };
-    const { format } = request.body as { format: DiagramFormat };
+    const { format } = (request.body ?? {}) as { format: DiagramFormat };
 
     const diagram = await prisma.diagram.findFirst({
       where: { id, ownerId: request.user!.id },
@@ -163,12 +165,23 @@ export async function diagramRoutes(app: FastifyInstance) {
       return reply.code(404).send({ error: 'Diagram not found' });
     }
 
-    // TODO: Implement format conversion
-    // For now, return the content as-is
+    const validFormats = Object.values(DiagramFormat) as string[];
+    if (!format || !validFormats.includes(format)) {
+      return reply.code(400).send({ error: `Unsupported export format: ${format}. Supported: ${validFormats.join(', ')}` });
+    }
+
+    const parsed = await new UMLParser().parse(diagram.content, diagram.format as DiagramFormat);
+    if (parsed.errors.length > 0) {
+      return reply.code(400).send({ error: `Failed to parse stored diagram: ${parsed.errors.map(e => e.message).join('; ')}` });
+    }
+
+    const content = renderDiagram(parsed.model, format, diagram.type as DiagramType);
+    const extensions: Record<string, string> = { MERMAID: 'mmd', PLANTUML: 'puml', XMI: 'xmi', JSON: 'json' };
+
     return reply.send({
-      content: diagram.content,
-      format: diagram.format,
-      filename: `${diagram.name}.${format.toLowerCase()}`,
+      content,
+      format,
+      filename: `${diagram.name}.${extensions[format] ?? format.toLowerCase()}`,
     });
   });
 }

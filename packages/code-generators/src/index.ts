@@ -591,3 +591,23 @@ export class CSharpGenerator extends BaseCodeGenerator {
     return typeMap[type.toLowerCase()] || type;
   }
 }
+
+export function createGenerator(language: Language, model: UMLModel, config: GenerationConfig): BaseCodeGenerator {
+  switch (language) {
+    case Language.TYPESCRIPT:
+    case Language.JAVASCRIPT:
+      return new TypeScriptGenerator(model, config);
+    case Language.PYTHON:
+      return new PythonGenerator(model, config);
+    case Language.JAVA:
+      return new JavaGenerator(model, config);
+    case Language.CSHARP:
+      return new CSharpGenerator(model, config);
+    default:
+      throw new Error(`Unsupported language for code generation: ${language}`);
+  }
+}
+
+export async function generateCode(model: UMLModel, config: GenerationConfig): Promise<GenerationResult> {
+  return createGenerator(config.language, model, config).generate(model, config);
+}

@@ -19,6 +19,8 @@
   },
   "dependencies": {
     "@uml-platform/core": "file:../../packages/core",
+    "@uml-platform/uml-parser": "file:../../packages/uml-parser",
+    "@uml-platform/uml-renderer": "file:../../packages/uml-renderer",
     "@prisma/client": "^5.7.0",
     "fastify": "^4.25.0",
     "@fastify/cors": "^8.5.0",

@@ -173,4 +173,142 @@ UserRepository <|.. UserRepositoryImpl
       expect(result.errors).toHaveLength(0);
     });
   });
+
+  describe('Mermaid Sequence Diagram', () => {
+    it('should parse participants and messages', async () => {
+      const result = await parser.parse(`
+sequenceDiagram
+  actor User
+  participant API
+  participant DB
+  User->>API: login()
+  API->>DB: query user
+  DB-->>API: user record
+  API-->>User: OK
+`, 'MERMAID');
+      expect(result.errors).toHaveLength(0);
+      const types = [...result.model.elements.values()].map(e => e.type);
+      expect(types).toContain('ACTOR');
+      expect(types.filter(t => t === 'LIFELINE').length).toBeGreaterThanOrEqual(2);
+      expect(result.model.relationships.filter(r => r.type === 'MESSAGE')).toHaveLength(4);
+      expect(result.model.relationships[0]?.name).toBe('login()');
+    });
+  });
+
+  describe('Mermaid State Diagram', () => {
+    it('should parse states and transitions', async () => {
+      const result = await parser.parse(`
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> Running : start
+  Running --> Idle : stop
+  Running --> [*]
+`, 'MERMAID');
+      expect(result.errors).toHaveLength(0);
+      const types = [...result.model.elements.values()].map(e => e.type);
+      expect(types).toContain('INITIAL_STATE');
+      expect(types).toContain('FINAL_STATE');
+      expect(types.filter(t => t === 'STATE').length).toBe(2);
+      expect(result.model.relationships.filter(r => r.type === 'TRANSITION')).toHaveLength(4);
+    });
+  });
+
+  describe('Mermaid Activity Diagram', () => {
+    it('should parse flowchart nodes and edges', async () => {
+      const result = await parser.parse(`
+flowchart TD
+  A([Start]) --> B[Review request]
+  B --> C{Approved?}
+  C -->|yes| D[Publish]
+  C -->|no| E[Reject]
+`, 'MERMAID');
+      expect(result.errors).toHaveLength(0);
+      expect(result.model.elements.size).toBeGreaterThanOrEqual(5);
+      const decision = [...result.model.elements.values()].find(e => e.type === 'DECISION');
+      expect(decision?.name).toBe('Approved?');
+      expect(result.model.relationships.filter(r => r.type === 'CONTROL_FLOW').length).toBeGreaterThanOrEqual(4);
+    });
+  });
+
+  describe('PlantUML Sequence Diagram', () => {
+    it('should parse participants and messages without a keyword line', async () => {
+      const result = await parser.parse(`
+@startuml
+actor Customer
+participant Shop
+Customer -> Shop : place order
+Shop --> Customer : confirmation
+@enduml
+`, 'PLANTUML');
+      expect(result.errors).toHaveLength(0);
+      const types = [...result.model.elements.values()].map(e => e.type);
+      expect(types).toContain('ACTOR');
+      expect(result.model.relationships.filter(r => r.type === 'MESSAGE')).toHaveLength(2);
+    });
+  });
+
+  describe('PlantUML State Diagram', () => {
+    it('should parse states and transitions', async () => {
+      const result = await parser.parse(`
+@startuml
+state Idle
+state Running
+[*] --> Idle
+Idle --> Running : start
+Running --> [*]
+@enduml
+`, 'PLANTUML');
+      expect(result.errors).toHaveLength(0);
+      const types = [...result.model.elements.values()].map(e => e.type);
+      expect(types).toContain('STATE');
+      expect(types).toContain('INITIAL_STATE');
+      expect(result.model.relationships.filter(r => r.type === 'TRANSITION').length).toBeGreaterThanOrEqual(3);
+    });
+  });
+
+  describe('PlantUML Activity Diagram', () => {
+    it('should parse actions, decision and control flow', async () => {
+      const result = await parser.parse(`
+@startuml
+start
+:Receive request;
+if (valid?) then
+  :Process request;
+else
+  :Reject request;
+endif
+stop
+@enduml
+`, 'PLANTUML');
+      expect(result.errors).toHaveLength(0);
+      const types = [...result.model.elements.values()].map(e => e.type);
+      expect(types).toContain('INITIAL_STATE');
+      expect(types).toContain('FINAL_STATE');
+      expect(types).toContain('ACTION');
+      expect(types).toContain('DECISION');
+      expect(result.model.relationships.filter(r => r.type === 'CONTROL_FLOW').length).toBeGreaterThanOrEqual(4);
+    });
+  });
+
+  describe('JSON round-trip hydration', () => {
+    it('should hydrate elements/properties into Maps', async () => {
+      const json = JSON.stringify({
+        metadata: { name: 'RoundTrip', version: '1.0.0', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+        elements: [{
+          id: 'User', type: 'CLASS', name: 'User',
+          properties: { email: { name: 'email', type: 'string', visibility: 'PRIVATE', isStatic: false, isReadOnly: false } },
+          operations: [], annotations: [],
+        }],
+        relationships: [],
+        diagrams: {},
+      });
+      const result = await parser.parse(json, 'JSON');
+      expect(result.errors).toHaveLength(0);
+      const user = result.model.elements.get('User');
+      expect(user).toBeDefined();
+      expect(user!.properties instanceof Map).toBe(true);
+      expect(user!.properties.get('email')?.type).toBe('string');
+      expect(result.model.metadata.createdAt instanceof Date).toBe(true);
+    });
+  });
 });

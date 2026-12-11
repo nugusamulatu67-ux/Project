@@ -17,6 +17,7 @@
     "@uml-platform/core": "file:../../packages/core",
     "@uml-platform/shared-ui": "file:../../packages/shared-ui",
     "@uml-platform/sketch-editor": "file:../../packages/sketch-editor",
+    "@uml-platform/uml-parser": "file:../../packages/uml-parser",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-router-dom": "^6.21.0",

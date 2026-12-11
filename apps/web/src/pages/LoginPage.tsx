@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
+import { login as apiLogin, apiErrorMessage } from '../lib/api';
 
 export function LoginPage() {
   const [email, setEmail] = useState('');
@@ -16,15 +17,11 @@ export function LoginPage() {
     setIsLoading(true);
 
     try {
-      // TODO: Implement actual API call
-      // const response = await api.login(email, password);
-      // login(response.user, response.token);
-      
-      // Mock login for development
-      login({ id: '1', email, name: 'Demo User' }, 'mock-token');
+      const { user, token } = await apiLogin(email, password);
+      login(user, token);
       navigate('/dashboard');
     } catch (err) {
-      setError('Invalid credentials');
+      setError(apiErrorMessage(err, 'Invalid credentials'));
     } finally {
       setIsLoading(false);
     }
